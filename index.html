@@ -1521,3 +1521,11 @@ function eixoReportExcel(module){const d=eixoReportData(module),rows=[['EIXO SEC
 </script>
 
 </body></html>
+
+<script>
+(function(){
+ const routes={grc:"/api/grc/risks",btp:"/api/btp/assets"};window.__eixoDataOrigin={};
+ const nativeFetch=window.fetch.bind(window);window.fetch=async function(input,init){let path="";try{path=new URL(typeof input==="string"?input:input.url,location.href).pathname}catch(e){}if(routes.grc===path||routes.btp===path)window.__eixoDataOrigin[path]="demo";try{const response=await nativeFetch(input,init);if(routes.grc===path||routes.btp===path)window.__eixoDataOrigin[path]=response.ok?"api":"demo";return response}catch(error){if(routes.grc===path||routes.btp===path)window.__eixoDataOrigin[path]="demo";throw error}};
+ const previousRender=window.render;window.render=async function(){await previousRender.apply(this,arguments);const current=route();if(!["security","grc","btp"].includes(current))return;const view=document.getElementById("view");if(!view)return;view.querySelectorAll(".eixo-data-origin-notice").forEach(n=>n.remove());const notice=document.createElement("div");notice.className="notice eixo-data-origin-notice";notice.setAttribute("role","status");if(current==="security"){notice.innerHTML="<b>Conteúdo de referência.</b> Este módulo organiza orientações e controles. A leitura ou varredura do ambiente SAP só ocorre quando houver integração técnica configurada."}else{const path=routes[current],source=window.__eixoDataOrigin[path]||"demo";notice.innerHTML=source==="api"?"Dados recebidos da API configurada. Confirme o ambiente e a atualização antes de usar estes registros como evidência.":"<b>Dados de demonstração locais.</b> Estes registros ficam neste navegador e não representam dados confirmados do SAP. A API deste módulo não respondeu.";const table=view.querySelector(".card table");if(table&&table.querySelectorAll("tr").length<=1){const row=table.insertRow();const cell=row.insertCell();cell.colSpan=table.querySelectorAll("th").length||4;cell.textContent=current==="grc"?"Nenhum risco registrado para exibição.":"Nenhum ativo BTP registrado para exibição."}}const heading=view.querySelector("h1");if(heading)heading.insertAdjacentElement("afterend",notice)};
+})();
+</script>
