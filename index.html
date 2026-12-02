@@ -272,13 +272,16 @@ function asArray(value){
 function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]))}
 function $(id){return document.getElementById(id)}
 function toast(t){let e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+const API_DATA_ORIGIN={};
+function dataOriginNotice(path){let source=API_DATA_ORIGIN[path]||'demo';return source==='api'?'<div class="notice" role="status">Dados recebidos da API configurada. Confirme a atualização e a origem no ambiente conectado.</div>':'<div class="notice" role="status"><b>Dados de demonstração locais.</b> Estes registros ficam neste navegador e não representam dados confirmados do ambiente SAP. A API deste módulo não respondeu.</div>'}
 async function api(path,opt={}){
  try{
   opt.headers={...(opt.headers||{}),"Content-Type":"application/json"};
   if(session?.token)opt.headers.Authorization="Bearer "+session.token;
   let r=await fetch(API+path,opt); let j=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(j.error||"Erro API"); return j;
+  if(!r.ok)throw Error(j.error||"Erro API"); API_DATA_ORIGIN[path]='api'; return j;
  }catch(e){
+  if(path==="/api/grc/risks"||path==="/api/btp/assets") API_DATA_ORIGIN[path]='demo';
   if(path==="/api/health") return {ok:true,db:"DEMO LOCAL"};
   if(path==="/api/vulnerabilities" && (!opt.method||opt.method==="GET")) return localDB.vulnerabilities;
   if(path==="/api/vulnerabilities" && opt.method==="POST"){
@@ -388,13 +391,14 @@ async function grc(){
  if(!Array.isArray(risks)) risks=Array.isArray(risks?.items)?risks.items:Array.isArray(risks?.risks)?risks.risks:(localDB.grcRisks||[]);
  let base=`<h1>SAP GRC Access Control</h1>
  <div class="card purpose"><h3>Para que serve este módulo?</h3><p>Centraliza governança de acessos, análise de riscos, Segregação de Funções (SoD), solicitações, ciclo de vida de roles e acessos emergenciais. Cada card abre uma explicação prática e detalhada.</p></div>
+ ${dataOriginNotice('/api/grc/risks')}
  <div class="grid">
   <div class="card"><h3>ARA</h3><p>Análise de riscos, conflitos SoD, ações e permissões críticas.</p><button class="btn" onclick="openTopic('ara')">Abrir ARA</button></div>
   <div class="card"><h3>ARM</h3><p>Solicitações, aprovações, análise de risco e provisionamento de acesso.</p><button class="btn" onclick="openTopic('arm')">Abrir ARM</button></div>
   <div class="card"><h3>BRM</h3><p>Governança do ciclo de vida de Business Roles.</p><button class="btn" onclick="openTopic('brm')">Abrir BRM</button></div>
   <div class="card"><h3>EAM</h3><p>Firefighter, acesso emergencial, logs e revisão posterior.</p><button class="btn" onclick="openTopic('eam')">Abrir EAM</button></div>
  </div>
- <div class="card"><h3>Riscos GRC</h3><table class="table"><tr><th>ID</th><th>Risco</th><th>Área</th><th>Nível</th><th>Status</th></tr>${asArray(risks).map(r=>`<tr><td>${esc(r.id||'-')}</td><td>${esc(r.risk||r.title||'-')}</td><td>${esc(r.area||'-')}</td><td><span class="tag">${esc(r.level||r.severity||'-')}</span></td><td>${esc(r.status||'-')}</td></tr>`).join("")}</table></div>`;
+ <div class="card"><h3>Riscos GRC</h3><table class="table"><tr><th>ID</th><th>Risco</th><th>Área</th><th>Nível</th><th>Status</th></tr>${asArray(risks).length?asArray(risks).map(r=>`<tr><td>${esc(r.id||'-')}</td><td>${esc(r.risk||r.title||'-')}</td><td>${esc(r.area||'-')}</td><td><span class="tag">${esc(r.level||r.severity||'-')}</span></td><td>${esc(r.status||'-')}</td></tr>`).join(""):'<tr><td colspan="5">Nenhum risco registrado para exibição.</td></tr>'}</table></div>`;
  return base+await documentsPanel('grc','SAP GRC')
 }
 
@@ -723,6 +727,7 @@ async function btp(){
  let btpData=asArray(await api("/api/btp/assets"));
  let base=`<h1>SAP BTP Security</h1>
  <div class="card purpose"><h3>Para que serve este módulo?</h3><p>Apresenta controles de identidade, autorização, conectividade, integrações e governança no SAP Business Technology Platform. Cada card abaixo abre uma explicação prática, como no módulo SAP GRC.</p></div>
+ ${dataOriginNotice('/api/btp/assets')}
  <div class="grid">
   <div class="card"><h3>Global Account & Subaccounts</h3><p>Estrutura, entitlements, ambientes e separação de responsabilidades.</p><button class="btn" onclick="openTopic('btpAccounts')">Abrir estrutura BTP</button></div>
   <div class="card"><h3>IAM / Role Collections</h3><p>Usuários, grupos, roles e menor privilégio.</p><button class="btn" onclick="openTopic('btpRoles')">Abrir autorizações</button></div>
@@ -732,7 +737,7 @@ async function btp(){
   <div class="card"><h3>Kyma / Cloud Foundry</h3><p>RBAC de runtime, aplicações, serviços e administração técnica.</p><button class="btn" onclick="openTopic('btpRuntime')">Abrir runtimes</button></div>
  </div>
  <div class="card"><h3>Ativos BTP</h3><table class="table"><tr><th>Ativo</th><th>Tipo</th><th>Risco</th><th>Status</th></tr>
- ${asArray(btpData).map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td><span class="tag">${esc(a.risk)}</span></td><td>${esc(a.status)}</td></tr>`).join("")}</table></div>`;
+ ${asArray(btpData).length?asArray(btpData).map(a=>`<tr><td>${esc(a.name||'-')}</td><td>${esc(a.type||'-')}</td><td><span class="tag">${esc(a.risk||'-')}</span></td><td>${esc(a.status||'-')}</td></tr>`).join(""):'<tr><td colspan="4">Nenhum ativo BTP registrado para exibição.</td></tr>'}</table></div>`;
  return base+await documentsPanel('btp','SAP BTP')
 }
 async function compliance(){
@@ -1521,11 +1526,3 @@ function eixoReportExcel(module){const d=eixoReportData(module),rows=[['EIXO SEC
 </script>
 
 </body></html>
-
-<script>
-(function(){
- const routes={grc:"/api/grc/risks",btp:"/api/btp/assets"};window.__eixoDataOrigin={};
- const nativeFetch=window.fetch.bind(window);window.fetch=async function(input,init){let path="";try{path=new URL(typeof input==="string"?input:input.url,location.href).pathname}catch(e){}if(routes.grc===path||routes.btp===path)window.__eixoDataOrigin[path]="demo";try{const response=await nativeFetch(input,init);if(routes.grc===path||routes.btp===path)window.__eixoDataOrigin[path]=response.ok?"api":"demo";return response}catch(error){if(routes.grc===path||routes.btp===path)window.__eixoDataOrigin[path]="demo";throw error}};
- const previousRender=window.render;window.render=async function(){await previousRender.apply(this,arguments);const current=route();if(!["security","grc","btp"].includes(current))return;const view=document.getElementById("view");if(!view)return;view.querySelectorAll(".eixo-data-origin-notice").forEach(n=>n.remove());const notice=document.createElement("div");notice.className="notice eixo-data-origin-notice";notice.setAttribute("role","status");if(current==="security"){notice.innerHTML="<b>Conteúdo de referência.</b> Este módulo organiza orientações e controles. A leitura ou varredura do ambiente SAP só ocorre quando houver integração técnica configurada."}else{const path=routes[current],source=window.__eixoDataOrigin[path]||"demo";notice.innerHTML=source==="api"?"Dados recebidos da API configurada. Confirme o ambiente e a atualização antes de usar estes registros como evidência.":"<b>Dados de demonstração locais.</b> Estes registros ficam neste navegador e não representam dados confirmados do SAP. A API deste módulo não respondeu.";const table=view.querySelector(".card table");if(table&&table.querySelectorAll("tr").length<=1){const row=table.insertRow();const cell=row.insertCell();cell.colSpan=table.querySelectorAll("th").length||4;cell.textContent=current==="grc"?"Nenhum risco registrado para exibição.":"Nenhum ativo BTP registrado para exibição."}}const heading=view.querySelector("h1");if(heading)heading.insertAdjacentElement("afterend",notice)};
-})();
-</script>
