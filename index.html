@@ -116,6 +116,7 @@ body{background:radial-gradient(circle at 85% 0%,rgba(53,167,255,.13),transparen
 <script>
 const API=(location.protocol==="file:"?"http://localhost:8080":location.origin);
 let session=JSON.parse(sessionStorage.getItem("ssh_session")||"null");
+if(session?.token==="demo-local"){sessionStorage.removeItem("ssh_session");session=null}
 const guest={token:null,id:"GUEST",email:"visitante",name:"Visitante",role:"GUEST",tenant_id:"public",tenant_name:"Acesso Publico"};
 const LOCAL_KEY="ssh_navigable_data";
 let localDB=JSON.parse(localStorage.getItem(LOCAL_KEY)||"null")||{
@@ -299,12 +300,14 @@ async function api(path,opt={}){
 }
 function go(x){
  const target=String(x||"dashboard");
+ const adminOnly=new Set(["users","companies","feedbackAdmin","contentAdmin","cveAdmin","integrations","audit","billing","settings","saasAdmin"]);
+ if(adminOnly.has(target)&&!isEixoAdminRole(session?.role)){toast("Acesso reservado à administração.");return}
  if(route()===target){ render(); return; }
  location.hash="/"+target;
 }
 function route(){return location.hash.replace(/^#\/?/,"")||"dashboard"}
 function shell(){
- const admin=session?.role!=="GUEST";
+ const admin=!!session&&isEixoAdminRole(session.role);
  return `<div class="topbar"><button class="burger" onclick="toggleMobileMenu()" aria-label="Abrir menu">☰</button><div class="topbar-brand">EIXO <span>SECURITY</span></div><button class="burger" onclick="go('tickets')" aria-label="Suporte">?</button></div><div id="mobileOverlay" class="mobile-overlay" onclick="toggleMobileMenu(false)"></div><div class="app"><aside class="side" id="sideMenu"><div class="brand">EIXO <span>SECURITY</span><div class="creator">Idealizador: <strong>Jair Santana</strong></div></div><div class="nav">
  <div class="menu-group open"><button class="menu-head" onclick="toggleMenu(this)"><span>Visão Geral</span><span class="menu-arrow">▶</span></button><div class="menu-items"><button onclick="goMobile('dashboard')">Dashboard</button><button onclick="goMobile('monitoring')">📡 Monitoramento</button></div></div>
  <div class="menu-group open"><button class="menu-head" onclick="toggleMenu(this)"><span>Segurança SAP</span><span class="menu-arrow">▶</span></button><div class="menu-items"><button onclick="goMobile('security')">SAP Security</button><button onclick="goMobile('grc')">SAP GRC</button><button onclick="goMobile('btp')">SAP BTP</button><button onclick="goMobile('governance')">SAP Governança</button><button onclick="goMobile('ai')">IA / Joule</button><button onclick="goMobile('threatIntelligence')">🛰️ Threat Intelligence</button><button onclick="goMobile('compliance')">Compliance</button></div></div>
@@ -317,29 +320,25 @@ function shell(){
 function toggleMobileMenu(force){let side=document.getElementById('sideMenu'),ov=document.getElementById('mobileOverlay');if(!side)return;let open=force===undefined?!side.classList.contains('mobile-open'):force;side.classList.toggle('mobile-open',open);ov?.classList.toggle('show',open)}
 function goMobile(x){go(x);toggleMobileMenu(false)}
 function toggleMenu(btn){btn.closest('.menu-group')?.classList.toggle('open')}
-function loginPage(){return `<div class="login"><div class="loginbox"><div class="brand">EIXO <span>SECURITY</span></div><h2>Acesso SaaS</h2><p class="muted">Demo navegável — funciona diretamente no navegador:</p><label>E-mail</label><input id="email" value="admin@demo.local"><label>Senha</label><input id="pass" type="password" value="Admin@123"><button class="btn" style="width:100%" onclick="login()">Entrar no SAP Security Hub</button><button class="btn secondary" style="width:100%;margin-top:8px" onclick="location.href=API+'/auth/login?redirect=/'">Entrar com SSO / MFA</button><p class="muted">Modo: produção/API quando hospedado; demonstração local ao abrir o HTML</p></div></div>`}
+function loginPage(){return `<div class="login"><div class="loginbox"><div class="brand">EIXO <span>SECURITY</span></div><h2>Acesso administrativo</h2><p class="muted">Entre com a conta autorizada no Eixo Security.</p><label>E-mail</label><input id="email" type="email" autocomplete="username" placeholder="Seu e-mail"><label>Senha</label><input id="pass" type="password" autocomplete="current-password" placeholder="Sua senha"><button class="btn" style="width:100%" onclick="login()">Entrar</button><p class="muted">A autenticação é validada pelo Supabase.</p></div></div>`}
 async function login(){
  const emailEl=$("email"), passEl=$("pass");
- const emailValue=(emailEl?.value||"admin@demo.local").trim();
- const passwordValue=passEl?.value||"Admin@123";
+ const emailValue=(emailEl?.value||"").trim();
+ const passwordValue=passEl?.value||"";
+ if(!emailValue||!passwordValue){toast("Informe seu e-mail e sua senha.");return}
  try{
-  let r=await api("/api/auth/login",{method:"POST",body:JSON.stringify({email:emailValue,password:passwordValue})});
-  session={token:r.access_token,...r.user};
- }catch(e){
-  if(emailValue!=="admin@demo.local" || passwordValue!=="Admin@123"){
-   toast("Credenciais inválidas");
-   return;
-  }
-  session={token:"demo-local",id:"USR-001",email:emailValue,name:"Security Admin",role:"TENANT_ADMIN",tenant_id:"tenant-demo",tenant_name:"Demo Corporation"};
- }
- sessionStorage.setItem("ssh_session",JSON.stringify(session));
- $("loginModal")?.remove();
- go("contentAdmin");
- render();
- toast("Área Administrativa liberada");
+  await authenticateEixoUser(emailValue,passwordValue);
+  window.__eixoAuthenticated=true;
+  $("loginModal")?.remove();
+  $("eixoAuth")?.remove();
+  $("eixoPortal")?.remove();
+  location.hash="/dashboard";
+  render();
+  toast("Acesso autorizado.");
+ }catch(e){toast(e.message||"Não foi possível entrar. Confira os dados e tente novamente.")}
 }
-function logout(){sessionStorage.removeItem("ssh_session");session=null;render()}
-function showLogin(){let e=document.createElement("div");e.className="modalback";e.id="loginModal";e.innerHTML=`<div class="modal" style="max-width:460px"><button class="close" onclick="document.getElementById('loginModal').remove()">Fechar</button><h2>Área Administrativa</h2><p class="muted">A autenticação é necessária somente para administração e publicação.</p><div class="field"><label>E-mail</label><input id="email" value="admin@demo.local"></div><div class="field"><label>Senha</label><input id="pass" type="password" value="Admin@123"></div><button class="btn" style="width:100%" onclick="login()">Entrar</button></div>`;document.body.appendChild(e)}
+async function logout(){const token=session?.token;sessionStorage.removeItem("ssh_session");sessionStorage.removeItem("sb_admin_token");session=null;if(token&&token!=="demo-local")fetch(sbBase()+"/auth/v1/logout",{method:"POST",headers:{apikey:sbKey(),Authorization:"Bearer "+token}}).catch(()=>{});render()}
+function showLogin(){let e=document.createElement("div");e.className="modalback";e.id="loginModal";e.innerHTML=`<div class="modal" style="max-width:460px"><button class="close" onclick="document.getElementById('loginModal').remove()">Fechar</button><h2>Área Administrativa</h2><p class="muted">Entre com a conta autorizada no Eixo Security.</p><div class="field"><label>E-mail</label><input id="email" type="email" autocomplete="username" placeholder="Seu e-mail"></div><div class="field"><label>Senha</label><input id="pass" type="password" autocomplete="current-password" placeholder="Sua senha"></div><button class="btn" style="width:100%" onclick="login()">Entrar</button></div>`;document.body.appendChild(e)}
 
 function riskPriorityLabel(s){return s>=90?'P1 — CRÍTICO':s>=75?'P2 — ALTO':s>=50?'P3 — MODERADO':'P4 — BAIXO'}
 function riskCommandCenter(){
@@ -458,21 +457,39 @@ async function sbFetch(path,opts={},useAdmin=false){
  },opts.headers||{});
  return fetch(sbBase()+path,Object.assign({},opts,{headers}));
 }
+function isEixoAdminRole(role){return ["TENANT_ADMIN","SECURITY_MANAGER","ADMIN","SECURITY_ADMIN","PLATFORM_ADMIN"].includes(String(role||"").toUpperCase())}
+async function authenticateEixoUser(email,password){
+ if(!sbConfigured())throw Error("A conexão com o Supabase não está configurada.");
+ const authResponse=await fetch(sbBase()+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:sbKey(),"Content-Type":"application/json"},body:JSON.stringify({email,password})});
+ const authData=await authResponse.json().catch(()=>({}));
+ if(!authResponse.ok){const code=String(authData.error_code||authData.code||"");if(code==="invalid_credentials"||authResponse.status===400||authResponse.status===401)throw Error("E-mail ou senha inválidos.");throw Error("O Supabase não conseguiu concluir a autenticação.")}
+ const accessToken=authData.access_token,user=authData.user;
+ if(!accessToken||!user?.id)throw Error("O Supabase não retornou uma sessão válida.");
+ const headers={apikey:sbKey(),Authorization:"Bearer "+accessToken};
+ const stopSession=()=>fetch(sbBase()+"/auth/v1/logout",{method:"POST",headers}).catch(()=>{});
+ let response=await fetch(sbBase()+"/rest/v1/eixo_user_profiles?select=id,company_id,full_name,email,role_name,status&id=eq."+encodeURIComponent(user.id),{headers});
+ if(!response.ok){await stopSession();throw Error("Não foi possível validar o perfil de acesso no Eixo.")}
+ const profiles=await response.json().catch(()=>[]),profile=profiles[0];
+ if(!profile){await stopSession();throw Error("Conta autenticada, mas sem perfil provisionado no Eixo Security.")}
+ if(String(profile.status).toLowerCase()!=="active"){await stopSession();throw Error("Este usuário está inativo no Eixo Security.")}
+ response=await fetch(sbBase()+"/rest/v1/eixo_companies?select=id,legal_name,trade_name,status&id=eq."+encodeURIComponent(profile.company_id),{headers});
+ if(!response.ok){await stopSession();throw Error("Não foi possível validar a empresa vinculada à conta.")}
+ const companies=await response.json().catch(()=>[]),company=companies[0];
+ if(!company||String(company.status).toLowerCase()!=="active"){await stopSession();throw Error("A empresa vinculada à conta está inativa ou não foi localizada.")}
+ response=await fetch(sbBase()+"/rest/v1/eixo_user_permissions?select=screen_key,allowed&user_id=eq."+encodeURIComponent(user.id),{headers});
+ if(!response.ok){await stopSession();throw Error("Não foi possível carregar as permissões do usuário.")}
+ const permissions=await response.json().catch(()=>[]);
+ session={token:accessToken,refresh_token:authData.refresh_token||null,expires_at:Date.now()+(Number(authData.expires_in)||3600)*1000,id:user.id,email:profile.email,name:profile.full_name,role:String(profile.role_name||"viewer").toUpperCase(),tenant_id:company.id,tenant_name:company.trade_name||company.legal_name,permissions:permissions.filter(x=>x.allowed).map(x=>x.screen_key)};
+ sessionStorage.setItem("ssh_session",JSON.stringify(session));
+ sessionStorage.setItem("sb_admin_token",accessToken);
+ return session;
+}
 async function supabaseAdminLogin(){
  let email=document.getElementById("sbAdminEmail")?.value.trim(),password=document.getElementById("sbAdminPass")?.value;
  if(!email||!password){toast("Informe e-mail e senha da equipe");return}
- try{
-  let r=await fetch(sbBase()+"/auth/v1/token?grant_type=password",{
-   method:"POST",headers:{"apikey":sbKey(),"Content-Type":"application/json"},
-   body:JSON.stringify({email,password})
-  });
-  let j=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(j.error_description||j.msg||j.message||"Falha no login Supabase");
-  sessionStorage.setItem("sb_admin_token",j.access_token);
-  toast("Equipe autenticada");render();
- }catch(e){toast("Erro: "+e.message)}
+ try{await authenticateEixoUser(email,password);toast("Equipe autenticada");render()}catch(e){toast(e.message||"Não foi possível autenticar.")}
 }
-function supabaseAdminLogout(){sessionStorage.removeItem("sb_admin_token");render()}
+function supabaseAdminLogout(){logout()}
 
 async function submitCveAlert(){
  const data={
@@ -1368,6 +1385,8 @@ async function render(){
  appEl.innerHTML=shell();
  const viewEl=$("view");
  if(!viewEl) return;
+ const adminOnly=new Set(["users","companies","feedbackAdmin","contentAdmin","cveAdmin","integrations","audit","billing","settings","saasAdmin"]);
+ if(adminOnly.has(route())&&!isEixoAdminRole(session.role)){viewEl.innerHTML='<div class="notice"><b>Acesso restrito.</b><br>Entre com uma conta administrativa autorizada.</div>';return}
  try{
   const routes={saasAdmin,dashboard,monitoring,security,grc,btp,governance,companies,scanner,vulnerabilities,threatIntelligence,compliance,solutions,tickets,trainings,studyPdfs,academy,articles,contentAdmin,cveAdmin,feedbackAdmin,ai,billing,users,integrations,audit,settings};
   const page=routes[route()]||dashboard;
@@ -1447,8 +1466,8 @@ function studyEnroll(){if(!sbAdminToken()){alert('Autenticação administrativa 
 
 async function studyAdminLogin(){try{await supabaseAdminLogin();if(sbAdminToken())studySection('adminAlunos');else {let el=document.getElementById('stAdminFeedback');if(el)el.textContent='Não foi possível autenticar. Confira os dados.'}}catch(e){let el=document.getElementById('stAdminFeedback');if(el)el.textContent='Falha na autenticação: '+e.message}}
 
-function openEixoAuth(eco){window.__eixoSelected=eco;document.getElementById('eixoAuth')?.remove();let e=document.createElement('div');e.className='ep-modal';e.id='eixoAuth';e.innerHTML=`<div class="ep-login"><div class="ep-logo">EIXO <span>SECURITY</span></div><h2>Autenticação — ${eco}</h2><p class="ep-note">O acesso é validado depois da escolha do ecossistema. Na demonstração SAP use admin@demo.local / Admin@123.</p><label>E-mail</label><input id="ecoEmail" value="admin@demo.local" autocomplete="username"><label>Senha</label><input id="ecoPass" type="password" value="Admin@123" autocomplete="current-password"><div class="ep-actions"><button class="ep-secondary" onclick="document.getElementById('eixoAuth').remove()">Voltar</button><button class="ep-primary" onclick="enterEixoEcosystem()">Entrar</button></div><p class="ep-note" style="margin-top:14px">Arquitetura preparada para autenticação por cliente, tenant, plano, RBAC e futura integração MFA/SSO.</p></div>`;document.body.appendChild(e)}
-function enterEixoEcosystem(){let eco=window.__eixoSelected,email=document.getElementById('ecoEmail')?.value.trim(),pass=document.getElementById('ecoPass')?.value;if(email!=='admin@demo.local'||pass!=='Admin@123'){alert('Credenciais inválidas na demonstração.');return}document.getElementById('eixoAuth')?.remove();if(eco!=='SAP'){showEixoRoadmap(eco);return}session={token:'demo-local',id:'USR-001',email,name:'Security Admin',role:'TENANT_ADMIN',tenant_id:'tenant-demo',tenant_name:'EIXO SECURITY Demo'};sessionStorage.setItem('ssh_session',JSON.stringify(session));window.__eixoAuthenticated=true;document.getElementById('eixoPortal')?.remove();location.hash='/dashboard';render()}
+function openEixoAuth(eco){window.__eixoSelected=eco;document.getElementById('eixoAuth')?.remove();let e=document.createElement('div');e.className='ep-modal';e.id='eixoAuth';e.innerHTML=`<div class="ep-login"><div class="ep-logo">EIXO <span>SECURITY</span></div><h2>Acesso — ${eco}</h2><p class="ep-note">Use seu e-mail e sua senha cadastrados no Eixo Security.</p><label>E-mail</label><input id="ecoEmail" type="email" placeholder="Seu e-mail" autocomplete="username"><label>Senha</label><input id="ecoPass" type="password" placeholder="Sua senha" autocomplete="current-password"><div class="ep-actions"><button class="ep-secondary" onclick="document.getElementById('eixoAuth').remove()">Voltar</button><button class="ep-primary" onclick="enterEixoEcosystem()">Entrar</button></div><p class="ep-note" style="margin-top:14px">Acesso validado pelo Supabase e pelo perfil ativo da empresa.</p></div>`;document.body.appendChild(e)}
+async function enterEixoEcosystem(){let eco=window.__eixoSelected,email=document.getElementById('ecoEmail')?.value.trim(),pass=document.getElementById('ecoPass')?.value;if(!email||!pass){alert('Informe seu e-mail e sua senha.');return}try{await authenticateEixoUser(email,pass);document.getElementById('eixoAuth')?.remove();if(eco!=='SAP'){showEixoRoadmap(eco);return}window.__eixoAuthenticated=true;document.getElementById('eixoPortal')?.remove();location.hash='/dashboard';render();toast('Acesso autorizado.')}catch(e){alert(e.message||'Não foi possível entrar. Confira os dados e tente novamente.')}}
 const EIXO_PARTNER_REFS={
 'Microsoft':[{label:'Microsoft Security Certifications',url:'https://learn.microsoft.com/credentials/certifications/browse/?roles=security-engineer'}],
 'Oracle':[{label:'Oracle Certifications',url:'https://www.oracle.com/br/education/certification/get-certified/'}],
